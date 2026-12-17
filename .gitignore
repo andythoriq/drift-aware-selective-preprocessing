@@ -1,0 +1,24 @@
+# Python environments & caches
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Raw datasets (excluded per license & non-redistribution policy in Modul 11)
+data/raw/
+*.csv
+*.parquet
+*.h5
+*.feather
+*.zip
+
+# Model checkpoints & large artifacts
+checkpoints/
+*.pt
+*.pth
+*.onnx
+
+# OS temp files
+.DS_Store
+Thumbs.db

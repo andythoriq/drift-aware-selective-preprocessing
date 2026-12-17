@@ -1,0 +1,28 @@
+# Reproducibility Requirements — Praktikum Metodologi Penelitian (25TI3102)
+# Topik: Drift-Aware Selective Preprocessing for Robust Tabular Prediction under Temporal Distribution Shift
+# Target Python: 3.10 – 3.12 (isolated virtual environment)
+# Note (Choice 3A): Exact frozen versions (pip freeze > requirements-lock.txt)
+# are captured when initiating full TabReD execution in the TA stage.
+
+# Core Numerical & Tabular Data
+numpy>=1.26.4,<2.4.0
+pandas>=2.2.0,<2.4.0
+pyarrow>=15.0.0,<19.0.0
+PyYAML>=6.0.1,<7.0.0
+
+# Machine Learning & Frozen Candidate Models
+scikit-learn>=1.4.2,<1.9.0
+xgboost>=2.0.3,<3.0.0
+torch>=2.2.0,<2.6.0
+optuna>=3.6.0,<4.3.0
+
+# Statistical Testing, Drift Detection, & System Profiling
+scipy>=1.13.0,<1.17.0
+statsmodels>=0.14.2,<0.16.0
+scikit-posthocs>=0.9.0,<0.12.0
+psutil>=5.9.8,<7.5.0
+
+# Visualization & Verification Testing
+matplotlib>=3.8.4,<3.11.0
+seaborn>=0.13.2,<0.14.0
+pytest>=8.0.0,<10.0.0
