@@ -46,7 +46,7 @@ datasets:
       num_features_total: 296
 
 preprocessing:
-  missing_values_numeric: "static_mean_fit_on_train_only"
+  missing_values_numeric: "post_transform_neutral_zero_eligible_and_static_train_mean_non_eligible"
   ks_computation_stage: "pre_imputation_observed_only"
   ks_nan_policy: "omit"
   unseen_categorical: "unknown_category"
@@ -55,17 +55,18 @@ preprocessing:
     xgboost: "OrdinalEncoder(handle_unknown='use_encoded_value', unknown_value=-1)"
   eligible_feature_rule: "numeric_non_binary_nonzero_variance_on_train"
   quantile_output_distribution: "normal"
+  quantile_subsample: 100000
   quantile_jitter_fit_only: true
   quantile_jitter_scale: "1e-3 * std_train"
-  quantile_jitter_std: 0.001
-  quantile_n_quantiles_rule: "min(1000, len(W_src))"
+  quantile_jitter_rel_std: 0.001
+  quantile_n_quantiles_rule: "min(1000, n_obs)"
   scalers: ["StandardScaler", "QuantileTransformer"]
 
 hpo:
   framework: "optuna"
   n_trials: 100
   sampler: "TPESampler(seed=0)"
-  split: "val_model_70pct"
+  split: "val_model_60pct"
 
 models_frozen:
   - name: "xgboost"
@@ -83,6 +84,9 @@ models_frozen:
   - name: "xgboost_raw_reference"
     enabled: true
     purpose: "non_preprocessed_gbdt_reference_per_gorishniy2021"
+    hpo_independent_on_raw_features: true
+    native_missing_handling: true
+    native_categorical_encoding: "ordinal_unknown_minus1"
     freeze_mode: "serialized_immutable_weights"
   - name: "mlp_pytorch"
     freeze_mode: "eval_and_torch_no_grad"
@@ -105,27 +109,36 @@ drift_adaptation:
   reference_window: "X_train_full"
   val_split_protocol:
     scheme: "chronological_subsplit"
-    val_model_ratio: 0.70   # HPO & early stopping
-    val_cal_ratio: 0.30     # Historical calibration of tau* & tail W_0
-  w0_source: "chronological_tail_of_val_cal_len_W1"
+    val_model_ratio: 0.60   # HPO, early stopping, & unlabeled W_cal0 tail
+    val_cal_ratio: 0.40     # Historical calibration of tau* & W_0 initialization
+  w0_source: "chronological_tail_of_val_cal_min_len_W1_tie_safe"
+  w_cal0_source: "unlabeled_chronological_tail_of_val_model_matched_s_cal"
   test_windows_count: 5
   test_window_scheme: "equal_count_sequential_tie_safe_timestamp"
-  primary_window_regime: "lagged_causal_window"   # W_{t-1} -> W_t (W_0 from tail of D_val_cal)
-  ablation_window_regime: "batch_tta"             # W_t -> W_t (reported separately)
+  primary_window_regime: "lagged_causal"   # W_{t-1} -> W_t (W_0 from tail of D_val_cal)
+  ablation_window_regime: "batch_tta"      # W_t -> W_t (reported separately)
   strategies: ["Static", "Selective", "Full-Adapt"]
   ablation_strategies: ["Random-Selective"]
   ks_sample_size_normalized_sensitivity: true
+  ks_normalized_tau_grid: [1.07, 1.22, 1.36, 1.63, 1.95]
   circuit_breaker:
+    enabled_in_confirmatory_rq1: false
     enabled_in_operational_analysis: true
+    classification_threshold_rule: "val_model_prevalence_and_0.5_sensitivity"
     max_flip_rate_threshold: 0.15
+    regression_metric: "normalized_mae_over_static_std"
+    regression_max_shift_threshold: 0.15
   rq1_threshold_calibration:
     mode: "offline_supervised_on_val_cal"
     candidate_taus: [0.05, 0.10, 0.15, 0.20, 0.30]
-    subwindow_regime: "lagged_causal_window_matched_to_W_t"
+    subwindow_regime: "lagged_causal_window_matched_s_cal"
+    subwindow_size_rule: "min(len_W_t, floor(len_val_cal / 2))"
     granularity: "per_dataset_model_scaler"
+    seed_aggregation: "mean_primary_metric_across_15_seeds"
     primary_objective:
       binary_classification: "log_loss"
       regression: "rmse"
+    tie_breaker_eps: 1.0e-6
     tie_breaker: "largest_tau_most_selective"
   rq2_apriori_tau_grid: [0.05, 0.10, 0.15, 0.20, 0.30]
 
@@ -133,17 +146,36 @@ statistical_analysis:
   alpha: 0.05
   rq1_unit_of_analysis: "seed_aggregate_test_score_n15_within_dataset"
   primary_paired_test: "wilcoxon_signed_rank"
-  cross_dataset_summary: "descriptive_average_rank_and_hierarchical_bayesian_signed_rank_rope"
+  cross_dataset_summary: "descriptive_average_rank_and_bayesian_signed_rank_rope_exploratory_n4"
+  bayesian_signed_rank:
+    library: "baycomp.SignedRankTest"
+    prior_s: 1.0
+    prior_z0: 0.0
+    rope_relative_bounds: [-0.01, 0.01]
+    posterior_decision_threshold: 0.95
   friedman_nemenyi_confirmatory: false  # N=4 datasets yields Nemenyi CD=1.657 > 1.0; pooling seeds causes pseudoreplication
   sensitivity_tests: ["shapiro_wilk", "paired_ttest"]
   conditional_test_switching: false
   multiplicity_correction: "holm_bonferroni"
-  holm_family_definition: "per_dataset_model_scaler_metric_m2_pairs_plus_global_sensitivity_m16"
+  holm_families:
+    rq1_within_cell_primary_m: 2
+    rq1_global_primary_metric_m: 32
+    rq1_global_all_metrics_m: 64
+    rq3_architecture_m: 8
+    rq3_latency_m: 2
   rq2_rho_adapt_unit: "unique_windows_N20_no_seed_duplication"
-  rq3_architecture_comparison_test: "mann_whitney_u_across_seeds_and_wilcoxon_across_20_windows"
-  rq3_latency_scaling_model: "t_detect_vs_d_num_times_W_log_W_and_fixed_W_synthetic_benchmark"
+  rq2_analysis_protocol:
+    rho_adapt_summary: "dataset_stratified_median_iqr_and_practical_ceiling_0.50"
+    performance_sensitivity_test: "paired_wilcoxon_tau_star_vs_extreme_grid_n15_within_dataset"
+  rq3_architecture_comparison_test: "mann_whitney_u_within_dataset_n15_normalized_delta_y_plus_exploratory_20_window_summary"
+  rq3_latency_scaling_model: "O_d_num_times_W_ref_plus_W_src_log_W_ref_plus_W_src_and_fixed_W_synthetic_benchmark"
   h0_3b_include_t_total_breakeven: true
   memory_profilers: ["psutil_rss_mb", "tracemalloc_python_mb", "w_ref_disk_footprint_mb"]
-  tail_and_calibration_metrics: ["ece_classification", "p95_p99_abs_error_regression"]
+  tail_and_calibration_metrics:
+    ece_classification: true
+    ece_n_bins: 15
+    ece_binning: "uniform"
+    p95_p99_abs_error_regression: true
+    regression_tail_quantiles: [0.95, 0.99]
   bootstrap_resamples: 10000
   confidence_level: 0.95

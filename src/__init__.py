@@ -3,7 +3,7 @@
 Note: This package provides lightweight reference implementations of the
 anti-leakage preprocessing, causal windowing, and MLOps audit protocols for
 synthetic verification during the Mini Proposal stage. Full benchmark runs on
-TabReD are executed in the thesis/execution phase using configs/experiment_config.yaml.
+TabReD are executed in the implementation phase using configs/experiment_config.yaml.
 """
 
 from .audit import (
@@ -14,6 +14,8 @@ from .audit import (
 )
 from .preprocessing import SelectivePreprocessor
 from .windowing import (
+    build_cal_subwindows,
+    build_tie_safe_tail,
     build_tie_safe_windows,
     chronological_val_subsplit,
     iter_window_pairs,
@@ -23,6 +25,8 @@ __all__ = [
     "SelectivePreprocessor",
     "chronological_val_subsplit",
     "build_tie_safe_windows",
+    "build_tie_safe_tail",
+    "build_cal_subwindows",
     "iter_window_pairs",
     "audit_no_direct_pii",
     "verify_weights_immutable",

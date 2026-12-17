@@ -9,20 +9,28 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 import numpy as np
 
 PII_COLUMN_PATTERN = re.compile(
-    r"(?:^|_)(?:e[-_]?mail|phone|mobile|telp|nik|ktp|ssn|passport|"
-    r"full[-_]?name|nama[-_]?lengkap|home[-_]?address|alamat[-_]?rumah)(?:$|_)",
+    r"(?:^|_)(?:e_?mail|phone|mobile|telp|nik|ktp|ssn|passport|"
+    r"full_?name|nama_?lengkap|home_?address|alamat_?rumah|"
+    r"lat|lon|latitude|longitude|gps|coord|koordinat)(?:$|_)",
     re.IGNORECASE,
 )
+
+
+def _normalize_col_name(col: str) -> str:
+    """Convert camelCase and hyphenated column names into snake_case for PII scanning."""
+    s = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", str(col))
+    return s.replace("-", "_")
 
 
 def audit_no_direct_pii(
     column_names: Iterable[str],
     sample_strings: Optional[Dict[str, Iterable[str]]] = None,
 ) -> Dict[str, Any]:
-    """Verify dataset schema contains no obvious direct PII column names or emails."""
+    """Verify dataset schema contains no direct PII columns (incl. camelCase & coordinates)."""
     flagged: List[str] = []
     for col in column_names:
-        if PII_COLUMN_PATTERN.search(str(col)):
+        norm = _normalize_col_name(col)
+        if PII_COLUMN_PATTERN.search(norm):
             flagged.append(f"col:{col}")
 
     email_rx = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
@@ -62,11 +70,24 @@ def evaluate_circuit_breaker(
     is_classification: bool = True,
     threshold: float = 0.5,
 ) -> Dict[str, Any]:
-    """Operational MRM circuit-breaker triggering fallback to Static if outputs shift wildly."""
+    """Operational MRM circuit-breaker (fail-closed on NaN/Inf) with fallback to Static."""
     p_s = np.asarray(pred_static, dtype=float)
     p_a = np.asarray(pred_adapted, dtype=float)
+    if p_s.size == 0 or p_a.size == 0:
+        raise ValueError("pred_static and pred_adapted must not be empty.")
     if p_s.shape != p_a.shape:
         raise ValueError("pred_static and pred_adapted must have identical shapes.")
+
+    metric_name = "flip_rate" if is_classification else "normalized_mae"
+    if not np.all(np.isfinite(p_s)) or not np.all(np.isfinite(p_a)):
+        return {
+            "triggered": True,
+            "metric_name": metric_name,
+            "shift_metric": float("inf"),
+            "flip_rate": float("inf"),
+            "action": "fallback_to_static",
+            "reason": "non_finite_predictions",
+        }
 
     if is_classification:
         cls_s = (p_s >= threshold).astype(int)
@@ -79,6 +100,8 @@ def evaluate_circuit_breaker(
     triggered = shift_metric > max_flip_rate
     return {
         "triggered": triggered,
+        "metric_name": metric_name,
+        "shift_metric": shift_metric,
         "flip_rate": shift_metric,
         "action": "fallback_to_static" if triggered else "keep_adapted",
     }

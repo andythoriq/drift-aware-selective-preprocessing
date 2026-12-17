@@ -4,20 +4,32 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
+*.egg-info/
+.coverage
+.env
 
-# Raw datasets (excluded per license & non-redistribution policy in Modul 11)
+# Raw datasets & processed caches (excluded per license & non-redistribution policy)
+data/
 data/raw/
 *.csv
 *.parquet
 *.h5
 *.feather
+*.npy
+*.npz
 *.zip
 
-# Model checkpoints & large artifacts
+# Model checkpoints, weights, & runtime artifacts
 checkpoints/
+models/
+results/
+logs/
 *.pt
 *.pth
 *.onnx
+*.ubj
+*.pkl
+*.joblib
 
 # OS temp files
 .DS_Store
